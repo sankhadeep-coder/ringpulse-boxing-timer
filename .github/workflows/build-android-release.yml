@@ -23,16 +23,10 @@ jobs:
           cache: 'npm'
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK Licenses
-        run: yes | sdkmanager --licenses || true
 
       - name: Install Node dependencies
         run: npm ci
@@ -43,13 +37,28 @@ jobs:
       - name: Sync Capacitor Android
         run: |
           mkdir -p android/app/src/main/assets
-          npx cap sync android
+          if ! npx cap sync android > /tmp/cap_sync.log 2>&1; then
+            cat /tmp/cap_sync.log
+            echo "::error::cap sync failed: $(tail -n 15 /tmp/cap_sync.log | tr '\n' ' ')"
+            exit 1
+          fi
+          cat /tmp/cap_sync.log
 
-      - name: Build Android APK
+      - name: Configure Android SDK & Build APK
         run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "sdk.dir=$SDK_DIR" > android/local.properties
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
           chmod +x android/gradlew
           cd android
-          ./gradlew assembleDebug --no-daemon
+          if ! ./gradlew assembleDebug --no-daemon > /tmp/gradle.log 2>&1; then
+            cat /tmp/gradle.log
+            echo "::error::gradle failed: $(tail -n 20 /tmp/gradle.log | tr '\n' ' ')"
+            exit 1
+          fi
 
       - name: Prepare release APK
         run: |
